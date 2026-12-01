@@ -1,6 +1,7 @@
 # port3 - cross-platform (POSIX) build entry.
 #
 #   make            # generate the data-segment image, then build host/build/fd2engine
+#   make dist       # same, but optimized + stripped (release/prebuilt asset)
 #   make check      # syntax-check the host + game sources
 #   make clean
 #
@@ -16,12 +17,16 @@
 PYTHON ?= python3
 export FD2_EXE
 
-.PHONY: all engine check clean
+.PHONY: all engine dist check clean
 
 all: engine
 
 engine:
 	$(MAKE) -C host engine PYTHON="$(PYTHON)"
+
+# Optimized + stripped release binary for packaging (see host/Makefile DIST).
+dist:
+	$(MAKE) -C host dist PYTHON="$(PYTHON)"
 
 check:
 	$(MAKE) -C host check PYTHON="$(PYTHON)"

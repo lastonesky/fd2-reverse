@@ -2,6 +2,7 @@
 #
 #   make -C host            # syntax-check the backend + adapters (no link)
 #   make -C host engine     # link the full native engine -> host/build/fd2engine
+#   make -C host dist       # optimized + stripped release binary (for packaging)
 #   make -C host clean
 #
 # The engine = port3's restored game C (src/) + the host backend/adapters.
@@ -19,8 +20,30 @@ PYTHON  ?= python3
 
 UNAME_S := $(shell uname -s)
 
-CFLAGS   ?= -O2 -g -std=gnu11 -Wall -D_FILE_OFFSET_BITS=64 -pthread
+# -O2 matches the Windows build (/O2).  The default build keeps -g so a hang or
+# crash still gives usable backtraces; `make dist` drops it (see DIST below).
+BASE_CFLAGS ?= -O2 -std=gnu11 -Wall -D_FILE_OFFSET_BITS=64 -pthread
+CFLAGS   ?= $(BASE_CFLAGS) -g
 CPPFLAGS ?= -I. -I../src -I../src/game -I../src/include -Ivendor/sokol
+
+# DIST=1 (used by `make dist`): release flavour for the prebuilt assets.
+#   -DNDEBUG               : sokol compiles out its validation/debug layer, the
+#                            same thing build.ps1 does with MSVC (/DNDEBUG).
+#   -ffunction-sections -fdata-sections + -Wl,--gc-sections : drop unreachable
+#                            code/rodata.
+#   -Wl,-s                 : strip symbols (Linux/ELF); -Wl,-x on macOS.
+# A -g build is ~2.6 MB / 1.1 MB packed, this one ~0.5 MB.
+DIST_LDFLAGS :=
+ifeq ($(DIST),1)
+  # (a CFLAGS passed on the command line is overridden: dist means "-O2, no -g".)
+  override CFLAGS := $(BASE_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections
+  DIST_LDFLAGS   += -Wl,--gc-sections
+  ifeq ($(UNAME_S),Darwin)
+    DIST_LDFLAGS += -Wl,-x
+  else
+    DIST_LDFLAGS += -Wl,-s
+  endif
+endif
 
 ifeq ($(UNAME_S),Darwin)
   # sokol_app/gfx/audio use Cocoa + Metal + CoreAudio on macOS.
@@ -49,7 +72,7 @@ GAME_SRCS := $(wildcard ../src/game/*.c) \
 # Windows-only files (render_gdi.c / keys_win32.c / platform_win32.c) excluded.
 CHECK_SRCS := $(filter-out main_sokol.c,$(HOST_SRCS))
 
-.PHONY: all check objs engine image clean
+.PHONY: all check objs engine dist image clean
 all: check
 
 # Generate src/fd2_image.c from the user's FD2.EXE (or reuse analysis/seg_*.bin).
@@ -71,9 +94,14 @@ check: image
 
 engine: image
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o build/fd2engine \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DIST_LDFLAGS) -o build/fd2engine \
 	  $(HOST_SRCS) $(GAME_SRCS) $(HOST_LIBS)
 	@echo "linked: host/build/fd2engine"
+	@ls -l build/fd2engine
+
+# Release build for the prebuilt Linux/macOS asset (see DIST above).
+dist:
+	$(MAKE) engine DIST=1 PYTHON="$(PYTHON)"
 
 clean:
 	@rm -rf build

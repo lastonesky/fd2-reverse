@@ -13,6 +13,8 @@
 > （md5 `a6e341a8decc6ebf7f4872076d9cf161`）放到仓库根目录（已被 `.gitignore`
 > 忽略）或设 `FD2_EXE=/path/FD2.EXE`，然后：
 > - **Linux / macOS**：`make`（= `tools/prepare_image.py` + `make -C host engine`）→ `host/build/fd2engine`
+>   （发布用的预构建资产用 `make dist`：`-O2 -DNDEBUG --gc-sections` + strip，约 0.5 MB；
+>   `make` 保留 `-g` 便于 gdb 看调用栈，约 2.6 MB）
 > - **Windows**：`pwsh -File build.ps1`（MSVC）→ `build\fd2engine.exe`
 >
 > 两者都会先经 `tools/prepare_image.py` 从 `FD2.EXE` 生成运行必需的数据段镜像；

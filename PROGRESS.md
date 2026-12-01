@@ -4548,3 +4548,28 @@ SDK 10.0.26100；仅 `synth.c` 两条既有 C4090）。产物 `build\fd2engine.e
 VC++ x64 运行库与资料档提示）；公开下载链接回读 sha256 一致。构建全程在
 `.tmp-release/v1.0-src` 隔离目录完成，未运行引擎、未触碰 `E:\FD2\FD2.SAV`；
 临时工作树与下载包随后清理。Windows 产物已补齐，Linux 侧无变化。
+
+### 7.70 重发 v1.0 Linux 预构建（去调试信息，2026-12-01）
+
+用户反馈 release 里的 Linux 包比 Windows 大很多（1117529 B vs 224279 B）。根因不是没
+优化：`host/Makefile` 默认 `-O2 -g`，且链接时没有 strip，ELF 里带着 `.debug_*`
+与 `.symtab`（`fd2engine` 2606344 B，其中约 1.9 MB 是调试信息）；Windows 侧
+`build.ps1` 用 `/O2 /DNDEBUG` 且 PDB 外置，所以只有 451072 B。
+
+新增发布目标（不是临时 `strip` 一下了事，以免下次再犯）：
+
+- `host/Makefile`：`BASE_CFLAGS` + `CFLAGS ?= $(BASE_CFLAGS) -g`；`DIST=1` 时改用
+  `-O2 -DNDEBUG -ffunction-sections -fdata-sections` + `-Wl,--gc-sections -Wl,-s`
+  （macOS 用 `-Wl,-x`）；新增 `make -C host dist`。
+- 顶层 `Makefile`：`make dist` 转发到 `host`；`make` 行为不变。
+- `-DNDEBUG` 与 Windows 的 `/DNDEBUG` 对齐（关掉 sokol 的校验/调试层）。
+
+结果：`host/build/fd2engine` 491496 B（原来 2606344 B），sandbox 冒烟对比
+（`--autoquit-ms=8000` 与 `--keys=1C×5` 两轮，debug 版 vs dist 版）日志除窗口
+焦点事件顺序与指针地址外完全一致，`testdata/FD2.SAV` md5 未变。
+
+重打包 `fd2engine-1.0-linux-x86_64.tar.gz` = 243798 B，sha256
+`701182551b6e8aeef24585409e2ba1a8831348d2158428b4f3d21117c30af879`
+（原 1117529 B / `90ca6fb9…`）；`INSTALL-linux.md` 增加 `make dist` 说明。
+已 `gh release upload --clobber` 到 `v1.0-playable` 并更新正文，公开下载回读
+sha256 一致。（Windows 产物未动，仍随 `build.ps1` 的 `/O2` 构建。）
