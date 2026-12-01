@@ -29,6 +29,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>     /* PTHREAD_STACK_MIN (missing from macOS pthread.h) */
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@
 #endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>    /* _NSGetExecutablePath */
+#include <sys/sysctl.h>     /* hw.memsize (no _SC_AVPHYS_PAGES) */
 #endif
 
 #ifndef MAP_FIXED_NOREPLACE
@@ -728,6 +730,17 @@ void plat_exit(int code)
 
 void plat_mem_status(uint64_t *avail, uint64_t *span)
 {
+#if defined(__APPLE__)
+    uint64_t mem = 0;
+    size_t len = sizeof mem;
+
+    /* macOS has no _SC_AVPHYS_PAGES. hw.memsize is the closest portable
+     * figure; FD2 never calls this (see below), so an overestimate is safe. */
+    if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) != 0)
+        mem = 0;
+    *avail = mem;
+    *span  = mem;
+#else
     long page = sysconf(_SC_PAGESIZE);
     long av   = sysconf(_SC_AVPHYS_PAGES);
     long tot  = sysconf(_SC_PHYS_PAGES);
@@ -738,6 +751,7 @@ void plat_mem_status(uint64_t *avail, uint64_t *span)
      * dwAvailVirtual; there is no cheap POSIX equivalent, so total RAM
      * stands in - FD2 never calls this (UNVERIFIED). */
     *span  = (tot > 0) ? (uint64_t)tot * (uint64_t)page : 0;
+#endif
 }
 
 /* ---- exec (INT 21h AH=4B) --------------------------------------------- */
@@ -755,16 +769,24 @@ int plat_exec_child(const plat_exec_req *r, int *exit_code)
     const char *argv[8];
     int argc = 0;
     size_t len = 0;
-    ssize_t n;
     pid_t pid;
     int i;
 
-    n = readlink("/proc/self/exe", self, sizeof self - 1);
-    if (n <= 0) {
-        printf("dos:   exec: cannot resolve /proc/self/exe\n");
+#if defined(__APPLE__)
+    if (plat_module_path(self, sizeof self) != 0) {
+        printf("dos:   exec: cannot resolve executable path\n");
         return -1;
     }
-    self[n] = 0;
+#else
+    {
+        ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+        if (n <= 0 || (size_t)n >= sizeof self - 1) {
+            printf("dos:   exec: cannot resolve /proc/self/exe\n");
+            return -1;
+        }
+        self[n] = 0;
+    }
+#endif
     if (!getcwd(cwd, sizeof cwd))
         cwd[0] = 0;
     if (!realpath(r->guest_path, child))
