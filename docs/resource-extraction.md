@@ -59,8 +59,10 @@ PNG 全部是 8-bit 索引色 + PLTE。主调色板取 FDOTHER 资源 0 的 768 
   命令流，10 个 opcode 逐条执行并保存当前调色板/帧缓冲；见 `src/game/ani.c`。
 - **音乐**：FDMUS 曲目是 IFF XMID/XDIR。XMI 的 delta 是"连续 <0x80 字节求和"
   （不是 SMF VLQ），每个事件都写 status，Note-On 后跟 VLQ 音长；工具解析
-  EVNT、补 Note-Off、按 tick 稳定排序后写 SMF。AIL 固定 120 ticks/s 与
-  OPL3 音色的听感仍由引擎决定，MIDI 文件只保留事件序列，不渲染 WAV。
+  EVNT、补 Note-Off、按 tick 稳定排序后写 SMF。XMI 里的 `FF 51` 只读取作诊断，
+  不写进 SMF：division 60 + 默认 120 BPM 正好等于 AIL 的 120 ticks/s；写原 tempo
+  会让标准 MIDI 播放器按 170/190 BPM 加速。OPL3 音色的听感仍由引擎决定，
+  MIDI 文件只保留事件序列，不渲染 WAV。
 
 验证（2026-11-28，Arch Linux）：一次 `all` 约 8 秒，输出 926 条文本流、
 1824 字形、140 单位头像、56 张战斗背景、264 组战斗动画、33 张地图、

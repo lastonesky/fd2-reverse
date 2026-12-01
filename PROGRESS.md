@@ -4523,3 +4523,12 @@ FDFIELD 地图与 FDMUS 音乐/SAMPLE.OPL 音色。纯标准库，输出写到�
 20 个音乐条目（15 首转 MIDI）、161 个音色；导出图人工抽查（地图/战斗动画/
 DATO 头像/ANI 帧）正常。用法与边界记在 `docs/resource-extraction.md`，工具速查
 同步到 `tools/README.md`、`README.md`。本轮只改 Python 工具与文档，引擎二进制未动。
+
+### 7.68 MIDI 导出去掉 FF 51（2026-11-29）
+
+用户反馈导出的 `.mid` 播放偏快。根因：XMI 的 `FF 51` 在 AIL 序列器里只作诊断，
+实际按固定 120 ticks/s 播放；工具此前把原 tempo 写进 SMF，标准 MIDI 播放器据此
+走 170/190/200 BPM，导致 1.4~1.7× 加速。修正：`parse_evnt()` 仍读取 `FF 51` 到
+manifest 供诊断，但不再写入 SMF；division 60 + 播放器默认 120 BPM 即对齐 AIL。
+验证：重新导出后 15 首 MIDI 均无 `FF 51 03`，曲 1 时长回到约 45 s（5420 ticks）。
+机制说明同步到 `docs/resource-extraction.md`。

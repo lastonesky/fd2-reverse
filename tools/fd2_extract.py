@@ -473,8 +473,11 @@ def parse_evnt(ev):
             data = ev[i_pos:i]
             if mtype == 0x2F:
                 break
-            if mtype == 0x51 and mlen == 3:
-                tempo = (data[0] << 16) | (data[1] << 8) | data[2]
+            if mtype == 0x51:
+                if mlen == 3:
+                    tempo = (data[0] << 16) | (data[1] << 8) | data[2]
+                # AIL 不按 FF 51 播放；写进 SMF 会让标准 MIDI 播放器改速。
+                continue
             raw = bytes([0xFF, mtype]) + encode_vlq(mlen) + data
             events.append((tick, raw))
             continue
@@ -1026,6 +1029,7 @@ def extract_music(data_dir, out, args, stats):
         manifest.append(item)
     (root / "manifest.json").write_text(json.dumps({
         "source": "FDMUS.DAT", "tracks": len(manifest), "midi": mid_count,
+        "tempo": "FF 51 仅作诊断，不写入 SMF；MIDI 默认 120 BPM 对应 AIL 120 ticks/s",
         "items": manifest,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     info = extract_timbres(data_dir, out, stats)
