@@ -4532,3 +4532,19 @@ DATO 头像/ANI 帧）正常。用法与边界记在 `docs/resource-extraction.m
 manifest 供诊断，但不再写入 SMF；division 60 + 播放器默认 120 BPM 即对齐 AIL。
 验证：重新导出后 15 首 MIDI 均无 `FF 51 03`，曲 1 时长回到约 45 s（5420 ticks）。
 机制说明同步到 `docs/resource-extraction.md`。
+
+### 7.69 补发 v1.0 Windows 预构建（2026-12-01）
+
+v1.0 release 原先只有 Linux 包。按 tag `v1.0-playable`（49e94e0，而非 HEAD 上后续
+两个工具/文档提交）在隔离 worktree 重建 Windows x64 GUI 版：
+`python tools/prepare_image.py` + `powershell -File build.ps1`（MSVC 14.51 /
+SDK 10.0.26100；仅 `synth.c` 两条既有 C4090）。产物 `build\fd2engine.exe`
+451072 B，sha256 `b04018fbe8d89e3defa7490d0a771ade00c55b327d0939bd1c18f43bc84d9a22`；
+打包为 `fd2engine-1.0-windows-x86_64.zip`（224279 B，sha256
+`d38308fa804cf693690b4adeed990ecbdc75de937aefd00ec988b618e0efa8e1`），
+内含 `fd2engine.exe`、`INSTALL-windows.md`、`run-windows.bat`。
+
+已上传至 release `v1.0-playable` 并更新正文（新增资产名、exe 与 zip 的 sha256、
+VC++ x64 运行库与资料档提示）；公开下载链接回读 sha256 一致。构建全程在
+`.tmp-release/v1.0-src` 隔离目录完成，未运行引擎、未触碰 `E:\FD2\FD2.SAV`；
+临时工作树与下载包随后清理。Windows 产物已补齐，Linux 侧无变化。
