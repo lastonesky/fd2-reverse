@@ -11,7 +11,8 @@
 # instructions if neither the segment data nor FD2.EXE is available.
 #
 # Platforms: Linux and macOS are wired up in host/Makefile (sokol auto-picks
-# OpenGL / Metal; platform_posix.c has portable fallbacks).  On Windows use
+# OpenGL / Metal; macOS compiles the sokol implementation as Objective-C and
+# uses MSL shaders; platform_posix.c has portable fallbacks).  On Windows use
 # `pwsh -File build.ps1` (MSVC) instead of this Makefile.
 
 PYTHON ?= python3

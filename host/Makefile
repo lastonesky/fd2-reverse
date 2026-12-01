@@ -29,39 +29,42 @@ CPPFLAGS ?= -I. -I../src -I../src/game -I../src/include -Ivendor/sokol
 # DIST=1 (used by `make dist`): release flavour for the prebuilt assets.
 #   -DNDEBUG               : sokol compiles out its validation/debug layer, the
 #                            same thing build.ps1 does with MSVC (/DNDEBUG).
-#   -ffunction-sections -fdata-sections + -Wl,--gc-sections : drop unreachable
-#                            code/rodata.
-#   -Wl,-s                 : strip symbols (Linux/ELF); -Wl,-x on macOS.
+#   -ffunction-sections -fdata-sections + dead-strip : drop unreachable code/rodata.
+#   ELF:      -Wl,--gc-sections -Wl,-s
+#   macOS:    -Wl,-dead_strip -Wl,-x   (ld64 has no --gc-sections)
 # A -g build is ~2.6 MB / 1.1 MB packed, this one ~0.5 MB.
 DIST_LDFLAGS :=
 ifeq ($(DIST),1)
   # (a CFLAGS passed on the command line is overridden: dist means "-O2, no -g".)
   override CFLAGS := $(BASE_CFLAGS) -DNDEBUG -ffunction-sections -fdata-sections
-  DIST_LDFLAGS   += -Wl,--gc-sections
   ifeq ($(UNAME_S),Darwin)
-    DIST_LDFLAGS += -Wl,-x
+    DIST_LDFLAGS += -Wl,-dead_strip -Wl,-x
   else
-    DIST_LDFLAGS += -Wl,-s
+    DIST_LDFLAGS += -Wl,--gc-sections -Wl,-s
   endif
 endif
 
 ifeq ($(UNAME_S),Darwin)
-  # sokol_app/gfx/audio use Cocoa + Metal + CoreAudio on macOS.
-  CFLAGS    += -DSOKOL_METAL
-  HOST_LIBS := -framework Cocoa -framework QuartzCore -framework Metal \
-               -framework MetalKit -framework AudioToolbox -framework CoreAudio \
-               -framework Foundation -lm -pthread
+  # sokol_app/gfx/audio use Cocoa + Metal + CoreAudio on macOS. The sokol
+  # implementation must be an Objective-C translation unit there (AppKit/Metal),
+  # so compile sokol_impl.m instead of the plain C body.
+  CFLAGS         += -DSOKOL_METAL
+  SOKOL_IMPL_SRC := sokol_impl.m
+  HOST_LIBS      := -framework Cocoa -framework QuartzCore -framework Metal \
+                    -framework MetalKit -framework AudioToolbox -framework CoreAudio \
+                    -framework Foundation -lm -pthread
 else
   # Linux (and the default): sokol_app/audio use X11 + ALSA, sokol_gfx GL core.
-  CFLAGS    += -DSOKOL_GLCORE
-  HOST_LIBS := -lX11 -lXi -lXcursor -lGL -lasound -ldl -lm -lpthread
+  CFLAGS         += -DSOKOL_GLCORE
+  SOKOL_IMPL_SRC := sokol_impl.c
+  HOST_LIBS      := -lX11 -lXi -lXcursor -lGL -lasound -ldl -lm -lpthread
 endif
 
 # FM core: Nuked OPL3 (YMF262), matching the SBPRO2.MDI driver selected by
 # MDI.INI.  Sources are vendored under opl3/ (LGPL-2.1, see its LICENSE).
 HOST_SRCS := host_args.c synth.c ail_timbres.c audio_sokol.c xmidi.c keys.c \
              opl3/nukedopl3.c opl3/opl3_emu.c \
-             platform_posix.c render_sokol.c sokol_impl.c \
+             platform_posix.c render_sokol.c $(SOKOL_IMPL_SRC) \
              fd2_audio.c fd2_video.c fd2_platform.c fd2_kernel.c main_sokol.c
 
 # Restored game + generated tables/images.

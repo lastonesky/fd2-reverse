@@ -9,7 +9,7 @@ port 里与“运行原始机器码”强耦合的部分（LE 加载、repl 热�
 | 文件 | 角色 | 依赖 |
 |---|---|---|
 | `render.h` | **视频抽象接口**：`render_init/present/resize/shutdown`，输入 320×200 BGRA | — |
-| `render_sokol.c` | **现代跨平台视频实现**：sokol_gfx（Win=D3D11 / mac=Metal / Linux=GL） | sokol_gfx/app/glue/log |
+| `render_sokol.c` | **现代跨平台视频实现**：sokol_gfx（Win=HLSL/D3D11 / mac=MSL/Metal / Linux=GLSL/GL） | sokol_gfx/app/glue/log |
 | `render_gdi.c` | Win32 参考实现/回退（对拍基准） | windows.h |
 | `audio.h` | **音频抽象接口**：单设备 + 单软件混音器（music + Σsfx） | — |
 | `audio_sokol.c` | **现代跨平台音频实现**：sokol_audio（WASAPI/CoreAudio/ALSA） | sokol_audio |
@@ -20,7 +20,7 @@ port 里与“运行原始机器码”强耦合的部分（LE 加载、repl 热�
 | `opl2_patches.h` `opl2_drumkey.h` `ail_freq.h` | 前者的**回退**音色库、旧打击乐键映射、AIL 频率表；只在 `SAMPLE.OPL`/`SAMPLE.AD` 缺失时使用 | — |
 | `keys.h`、`keys.c`、`keys_win32.c` | 便携键词汇 `fr_key` ↔ BIOS 扫描码 | 平台 |
 | `platform_posix.c`、`platform_win32.c` | `src/platform.h` 的 OS 实现（内存/文件/线程/时钟） | 平台系统头 |
-| `sokol_impl.c` + `vendor/sokol/` | sokol 单编译单元实现 + 头（47k 行，随仓库） | 系统 GL/ALSA 等 |
+| `sokol_impl.c`（Win/Linux）/ `sokol_impl.m`（macOS）+ `vendor/sokol/` | sokol 单编译单元实现 + 头（47k 行，随仓库）；macOS 的 AppKit/Metal 实现必须是 Objective-C 翻译单元 | 系统 GL/ALSA 或 Cocoa/Metal/CoreAudio |
 
 > `src/platform.h` 已经是 port 的同一份（port3 早期迁移过），因此这里**不重复放**
 > `platform.h`，构建时用 `-I../src` 解析。
@@ -67,9 +67,12 @@ make check           # 语法自检（host + 游戏源码）
 make clean
 ```
 
-`host/Makefile` 按 `uname -s` 选后端：macOS 用 Metal (`-framework Cocoa/Metal/…`)，
-Linux 用 OpenGL core + X11/ALSA；`sokol_impl.c` 也会自动选（D3D11/Metal/GLCORE）。
-`platform_posix.c` 对非 Linux 有可移植回退。Windows 用仓库根的 `build.ps1`（MSVC）。
+`host/Makefile` 按 `uname -s` 选后端：macOS 用 Metal (`-framework Cocoa/Metal/…`) +
+`SOKOL_IMPL_SRC=sokol_impl.m`（Objective-C 翻译单元）与 `render_sokol.c` 的 MSL shader；
+Linux 用 OpenGL core + X11/ALSA + `sokol_impl.c` + GLSL。`platform_posix.c` 对非 Linux
+有可移植回退。Windows 用仓库根的 `build.ps1`（MSVC）。`make dist` 在 macOS 下用
+`-Wl,-dead_strip -Wl,-x`（ELF 仍用 `--gc-sections -Wl,-s`）。
+macOS 路径已按 sokol 文档与 MSL 规范准备，**尚未在真实 ARM Mac 上实机验证**。
 音乐核心固定为 Nuked OPL3（SB Pro 2 / SB16 的 YMF262），源码随仓库携带；不再有
 OPL2 或 libADLMIDI 后端。
 

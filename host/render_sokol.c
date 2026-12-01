@@ -107,11 +107,11 @@ static void gl_readback_check(const uint32_t *bgra, int w, int h)
 /* ------------------------------------------------------------- shaders ----
  *
  * D3D11 compiles HLSL source at runtime (d3dcompiler_47.dll, loaded on
- * demand, system built-in on Win8+). GL backends need GLSL source instead -
- * sokol cannot cross-compile, so both variants live here and the right one is
- * picked from sg_query_backend(). macOS/Metal would need a third one (MSL),
- * which is what sokol-shdc is for; we only add it when macOS becomes a
- * target (§13.1 cost list).
+ * demand, system built-in on Win8+). GL backends need GLSL source, and the
+ * macOS Metal backend needs MSL - sokol cannot cross-compile, so all three
+ * variants live here and the right one is picked from sg_query_backend().
+ * The MSL sources stay in the metal-1.1 subset sokol documents; regenerate
+ * them with sokol-shdc if the upscale logic ever changes.
  *
  * The vertex shader is fixed; the fragment shader is generated once at init
  * so the upscale mode and the source size are compile-time constants (no
@@ -156,6 +156,43 @@ static const char *GLSL_FS =
     "    vec4 c = texture(tex_smp, uvv);\n"
     "    frag = vec4(c.b, c.g, c.r, 1.0);\n"
     "}\n";
+
+/* Metal/MSL: [[attribute(N)]] matches the vertex layout in make_program(), and
+ * the varying name must match the fragment input struct. */
+static const char *MSL_VS =
+    "#include <metal_stdlib>\n"
+    "using namespace metal;\n"
+    "struct vs_in {\n"
+    "    float2 pos [[attribute(0)]];\n"
+    "    float2 uv  [[attribute(1)]];\n"
+    "};\n"
+    "struct vs_out {\n"
+    "    float4 pos [[position]];\n"
+    "    float2 uv;\n"
+    "};\n"
+    "vertex vs_out main(vs_in i [[stage_in]]) {\n"
+    "    vs_out o;\n"
+    "    o.pos = float4(i.pos, 0.0, 1.0);\n"
+    "    o.uv  = i.uv;\n"
+    "    return o;\n"
+    "}\n";
+
+static const char *MSL_FS =
+    "#include <metal_stdlib>\n"
+    "using namespace metal;\n"
+    "struct fs_in {\n"
+    "    float4 pos [[position]];\n"
+    "    float2 uv;\n"
+    "};\n"
+    "fragment float4 main(fs_in i [[stage_in]],\n"
+    "                     texture2d<float> tex [[texture(0)]],\n"
+    "                     sampler smp [[sampler(0)]]) {\n"
+    "    float4 c = tex.sample(smp, i.uv);\n"
+    "    return float4(c.b, c.g, c.r, 1.0);\n"
+    "}\n";
+
+/* Source language selected from the active sokol backend. */
+enum { SHADER_GLSL = 0, SHADER_HLSL = 1, SHADER_MSL = 2 };
 
 /* Upscale modes. Keep the numbering in sync with the shader's MODE. */
 enum { UP_NEAREST = 0, UP_LINEAR = 1, UP_SHARP = 2, UP_BICUBIC = 3 };
@@ -237,9 +274,9 @@ static const char *mode_name(int mode)
     }
 }
 
-/* HLSL/GLSL fragment source with MODE/TEXW/TEXH defined. `hlsl` selects the
- * language; `mode` is the UP_* value; w/h are the source frame size. */
-static void build_fragment_shader(char *dst, size_t cap, int hlsl,
+/* HLSL/GLSL/MSL fragment source with MODE/TEXW/TEXH defined. `lang` selects
+ * the language; `mode` is the UP_* value; w/h are the source frame size. */
+static void build_fragment_shader(char *dst, size_t cap, int lang,
                                   int mode, int w, int h)
 {
     static const char *GLSL_FMT =
@@ -330,7 +367,64 @@ static void build_fragment_shader(char *dst, size_t cap, int hlsl,
         "    return float4(c.b, c.g, c.r, 1.0);\n"
         "}\n";
 
-    const char *fmt = hlsl ? HLSL_FMT : GLSL_FMT;
+    static const char *MSL_FMT =
+        "#include <metal_stdlib>\n"
+        "using namespace metal;\n"
+        "#define MODE %d\n"
+        "#define TEXW %d.0\n"
+        "#define TEXH %d.0\n"
+        "#define SHARP 2.0\n"
+        "struct fs_in {\n"
+        "    float4 pos [[position]];\n"
+        "    float2 uv;\n"
+        "};\n"
+        "float4 tap(texture2d<float> tex, sampler smp, float2 t) {\n"
+        "    return tex.sample(smp, (t + float2(0.5)) / float2(TEXW, TEXH));\n"
+        "}\n"
+        "float4 blerp(texture2d<float> tex, sampler smp, float2 p) {\n"
+        "    float2 b = floor(p); float2 f = p - b;\n"
+        "    float4 a = mix(tap(tex, smp, b), tap(tex, smp, b + float2(1.0, 0.0)), float4(f.x));\n"
+        "    float4 c = mix(tap(tex, smp, b + float2(0.0, 1.0)), tap(tex, smp, b + float2(1.0, 1.0)), float4(f.x));\n"
+        "    return mix(a, c, float4(f.y));\n"
+        "}\n"
+        "float cat(float x) {\n"
+        "    float a = abs(x);\n"
+        "    if (a < 1.0) return (1.5 * a - 2.5) * a * a + 1.0;\n"
+        "    if (a < 2.0) return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;\n"
+        "    return 0.0;\n"
+        "}\n"
+        "float4 bicubic(texture2d<float> tex, sampler smp, float2 p) {\n"
+        "    float2 q = p - float2(0.5); float2 b = floor(q); float2 f = q - b;\n"
+        "    float4 acc = float4(0.0);\n"
+        "    for (int j = -1; j <= 2; j++)\n"
+        "        for (int i = -1; i <= 2; i++) {\n"
+        "            float wt = cat(f.x - float(i)) * cat(f.y - float(j));\n"
+        "            acc += tap(tex, smp, b + float2(float(i), float(j))) * wt;\n"
+        "        }\n"
+        "    return acc;\n"
+        "}\n"
+        "fragment float4 main(fs_in i [[stage_in]],\n"
+        "                     texture2d<float> tex [[texture(0)]],\n"
+        "                     sampler smp [[sampler(0)]]) {\n"
+        "    float2 p = i.uv * float2(TEXW, TEXH);\n"
+        "    float4 c;\n"
+        "    if (MODE == 0) c = tap(tex, smp, floor(p));\n"
+        "    else if (MODE == 1) c = blerp(tex, smp, p - float2(0.5));\n"
+        "    else if (MODE == 2) {\n"
+        "        float2 b = floor(p); float2 f = p - b;\n"
+        "        f = clamp((f - float2(0.5)) * SHARP + float2(0.5),\n"
+        "                  float2(0.0), float2(1.0));\n"
+        "        c = blerp(tex, smp, b + f - float2(0.5));\n"
+        "    } else c = bicubic(tex, smp, p);\n"
+        "    return float4(c.b, c.g, c.r, 1.0);\n"
+        "}\n";
+
+    const char *fmt;
+    switch (lang) {
+    case SHADER_HLSL: fmt = HLSL_FMT; break;
+    case SHADER_MSL:  fmt = MSL_FMT;  break;
+    default:          fmt = GLSL_FMT; break;
+    }
     snprintf(dst, cap, fmt, mode, w, h);
 }
 
@@ -368,7 +462,7 @@ static const char *backend_name(sg_backend b)
 
 /* Create g_shd/g_pipe for the given source pair. Returns 1 only when both the
  * shader and the pipeline are in SG_RESOURCESTATE_VALID, so a runtime shader
- * compile failure (a bad HLSL/GLSL backend, a driver that drops the shader)
+ * compile failure (a bad HLSL/GLSL/MSL backend, a driver that drops the shader)
  * cannot silently present a black window. */
 static int make_program(const char *vs, const char *fs)
 {
@@ -393,9 +487,11 @@ static int make_program(const char *vs, const char *fs)
     sd.views[0].texture.image_type  = SG_IMAGETYPE_2D;
     sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
     sd.views[0].texture.hlsl_register_t_n = 0;
+    sd.views[0].texture.msl_texture_n     = 0;   /* [[texture(0)]] */
     sd.samplers[0].stage      = SG_SHADERSTAGE_FRAGMENT;
     sd.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
     sd.samplers[0].hlsl_register_s_n = 0;
+    sd.samplers[0].msl_sampler_n     = 0;        /* [[sampler(0)]] */
     sd.texture_sampler_pairs[0].stage      = SG_SHADERSTAGE_FRAGMENT;
     sd.texture_sampler_pairs[0].view_slot  = 0;
     sd.texture_sampler_pairs[0].sampler_slot = 0;
@@ -429,8 +525,9 @@ int render_init(const render_desc *desc)
     sg_image_desc id;
     sg_buffer_desc bd;
     const char *vs;
+    const char *fallback_fs;
     char fs_buf[8192];
-    int hlsl;
+    int lang;
 
     if (desc && desc->logical_w > 0 && desc->logical_h > 0) {
         g_w = desc->logical_w;
@@ -493,18 +590,28 @@ int render_init(const render_desc *desc)
     g_vbuf = sg_make_buffer(&bd);
 
     /* pick the shader language the active backend can actually compile */
-    hlsl = (sg_query_backend() == SG_BACKEND_D3D11 ||
-            sg_query_backend() == SG_BACKEND_METAL_MACOS);
-    vs = hlsl ? HLSL_VS : GLSL_VS;
+    {
+        sg_backend backend = sg_query_backend();
+        if (backend == SG_BACKEND_D3D11)
+            lang = SHADER_HLSL;
+        else if (backend == SG_BACKEND_METAL_MACOS)
+            lang = SHADER_MSL;
+        else
+            lang = SHADER_GLSL;
+    }
+    vs = (lang == SHADER_HLSL) ? HLSL_VS :
+         (lang == SHADER_MSL)  ? MSL_VS  : GLSL_VS;
+    fallback_fs = (lang == SHADER_HLSL) ? HLSL_FS :
+                  (lang == SHADER_MSL)  ? MSL_FS  : GLSL_FS;
 
-    build_fragment_shader(fs_buf, sizeof fs_buf, hlsl, g_up_mode, g_w, g_h);
+    build_fragment_shader(fs_buf, sizeof fs_buf, lang, g_up_mode, g_w, g_h);
     if (!make_program(vs, fs_buf)) {
         printf("sokol: '%s' upscale shader failed to build, falling back to "
                "nearest\n", mode_name(g_up_mode));
         g_up_mode = UP_NEAREST;
-        build_fragment_shader(fs_buf, sizeof fs_buf, hlsl, UP_NEAREST, g_w, g_h);
+        build_fragment_shader(fs_buf, sizeof fs_buf, lang, UP_NEAREST, g_w, g_h);
         if (!make_program(vs, fs_buf) &&
-            !make_program(vs, hlsl ? HLSL_FS : GLSL_FS)) {
+            !make_program(vs, fallback_fs)) {
             printf("sokol: shader creation failed\n");
             return -1;
         }

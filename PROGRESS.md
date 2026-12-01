@@ -4573,3 +4573,31 @@ VC++ x64 运行库与资料档提示）；公开下载链接回读 sha256 一致
 （原 1117529 B / `90ca6fb9…`）；`INSTALL-linux.md` 增加 `make dist` 说明。
 已 `gh release upload --clobber` 到 `v1.0-playable` 并更新正文，公开下载回读
 sha256 一致。（Windows 产物未动，仍随 `build.ps1` 的 `/O2` 构建。）
+
+### 7.71 准备 Apple Silicon（arm64 macOS）构建路径（2026-12-01）
+
+用户计划后续用 Mac mini M4 接着做；本轮把之前只接了标志、未实机验证的 macOS
+路径补成可编译/可启动的状态（**本环境无 macOS，未实机验证**）：
+
+- `host/sokol_impl.m`（新）：macOS 下把 `sokol_impl.c` 作为 Objective-C 翻译单元
+  包含进来。sokol_app.h/sokol_gfx.h 明确要求 macOS 实现必须是 Objective-C
+  （AppKit/NSView/CAMetalLayer），原来的 `sokol_impl.c` 用 `cc` 当 C 编译必然报错。
+  `host/Makefile` 按 `uname -s` 选 `SOKOL_IMPL_SRC`：Darwin → `.m`，其余 → `.c`；
+  `check` 目标随之检查 `.m`，Windows `build.ps1` 仍用 `.c`。
+- `host/render_sokol.c`：补齐 Metal 的 MSL 路径。`build_fragment_shader()` 从
+  `hlsl` 布尔改为三态语言枚举（GLSL/HLSL/MSL），新增 MSL 的 vertex、fallback
+  fragment 与四种放大模式的 fragment 源码；`render_init()` 按 `sg_query_backend()`
+  选择语言，Metal 不再错喂 HLSL；`make_program()` 显式声明 `[[texture(0)]]`/
+  `[[sampler(0)]]` 绑定槽。原先 Metal 分支把 HLSL 交给 `newLibraryWithSource:`，
+  必然编译失败 → shader 无效 → `render_init()` 返回 -1 → `sapp_quit()`。
+- `host/Makefile`：`make dist` 在 Darwin 改用 `-Wl,-dead_strip -Wl,-x`
+  （ld64 不支持 GNU ld 的 `--gc-sections`）；ELF 侧不变。
+- 文档：`host/README.md` 同步说明；顶层 `Makefile` 注释同步。
+
+**待 Mac mini M4 实机验证**：
+1. `make check` / `make engine` / `make dist` 三条路径都能过（Apple clang + SDK）。
+2. 启动日志出现 `sokol: backend=METAL ...` 且 shader 编译成功；画面方向与 Linux/Windows
+   一致（MSL 与 D3D 同为左上原点，QUAD 的 v 语义直接复用）。
+3. 四种 `--upscale` 模式逐一确认；CoreAudio 输出与失焦策略确认。
+4. `platform_posix.c` 的 `/proc/self/maps`、`/proc/self/exe` 仍是 Linux 专有，
+   本分支没有调用者，主循环不受影响；若以后用到需补 mach 回退。
