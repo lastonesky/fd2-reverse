@@ -40,6 +40,14 @@ uint8_t fr_key_scan_mod(fr_key k, unsigned mods)
 {
     if (k >= FRK_F1 && k <= FRK_F10) {
         unsigned n = (unsigned)(k - FRK_F1);
+        /* Ctrl/Alt deliberately win over Shift.  Besides following the BIOS
+         * INT 9 translation (Ctrl+F2 reports 0x5F even with Shift also held),
+         * this makes an extra Shift a safe escape hatch: desktops claim plain
+         * Ctrl+F<n> / Alt+F<n> as global shortcuts (KDE binds Ctrl+F1..F4 to
+         * desktop switching, Alt+F3 to the window menu and Alt+F4 to close),
+         * so the key never reaches us.  Ctrl+Shift+F2 is not claimed and
+         * still yields the game's 0x5F.  See docs/hidden-events.md
+         * "1.1.1 桌面把组合键抢走时". */
         if (mods & FR_MOD_CTRL)
             return (uint8_t)(0x5Eu + n);
         if (mods & FR_MOD_ALT)

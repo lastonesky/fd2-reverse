@@ -75,7 +75,7 @@ GAME_SRCS := $(wildcard ../src/game/*.c) \
 # Windows-only files (render_gdi.c / keys_win32.c / platform_win32.c) excluded.
 CHECK_SRCS := $(filter-out main_sokol.c,$(HOST_SRCS))
 
-.PHONY: all check objs engine dist image clean
+.PHONY: all check keytest objs engine dist image clean
 all: check
 
 # Generate src/fd2_image.c from the user's FD2.EXE (or reuse analysis/seg_*.bin).
@@ -101,6 +101,14 @@ engine: image
 	  $(HOST_SRCS) $(GAME_SRCS) $(HOST_LIBS)
 	@echo "linked: host/build/fd2engine"
 	@ls -l build/fd2engine
+
+# Pin the modified-F-key scan codes (hidden shops) and the Ctrl/Alt-over-Shift
+# precedence that lets "Ctrl+Shift+F2" stand in for a desktop-grabbed Ctrl+F2.
+keytest:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o build/keys_mod_check \
+	  ../tools/tests/keys_mod_check.c keys.c
+	@./build/keys_mod_check
 
 # Release build for the prebuilt Linux/macOS asset (see DIST above).
 dist:

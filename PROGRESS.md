@@ -4601,3 +4601,43 @@ sha256 一致。（Windows 产物未动，仍随 `build.ps1` 的 `/O2` 构建。
 3. 四种 `--upscale` 模式逐一确认；CoreAudio 输出与失焦策略确认。
 4. `platform_posix.c` 的 `/proc/self/maps`、`/proc/self/exe` 仍是 Linux 专有，
    本分支没有调用者，主循环不受影响；若以后用到需补 mach 回退。
+
+### 7.72 诊断：隐藏商店组合键被桌面全局快捷键截获（2026-12-07）
+
+**现象**：第二章罗德镇酒店前 `Shift+F1` 能进隐藏商店；第三章武器店前 `Ctrl+F2`
+没反应（`docs/hidden-events.md` 表里的入口本身没问题：state 2 条目 =
+cursor 1（武器店）、key `0x5F`、商品 193/206）。
+
+**证据**（用户 15:10 的 `fd2engine.log`）：
+
+```
+fd2: key @767948 ms scan=1D ascii=00   <- Ctrl 按下
+fd2: key @768473 ms scan=9D ascii=00   <- Ctrl 抬起；中间没有 3C/5F
+```
+
+Ctrl 到了窗口、F2 根本没到。`~/.config/kglobalshortcutsrc` 第 81 行
+`Switch to Desktop 2=Ctrl+F2`（KWin 全局快捷键），`kwinrc` 里 `Number=1`
+（没有第二个桌面，所以连“切换桌面/失焦”都不会发生，只是键被 KWin 消费掉）。
+KDE 还默认占用 `Ctrl+F1..F4`（切桌面）、`Ctrl+F7/F9/F10`（Present Windows）、
+`Alt+F1/F2/F3/F4`（启动器/KRunner/窗口菜单/关闭），这些章节的入口都会中招。
+
+**为什么引擎拦不住**：Alt+F4 能被 `--close=button` 拦，是因为窗口管理器发的是
+关闭请求（WM_CLOSE / WM_DELETE_WINDOW），`sapp_cancel_quit()` 还能取消；全局
+快捷键在合成器里匹配后直接消费按键，应用收不到任何事件，没有可拦截的回调。
+
+**解决**：在原组合上多按一个 Shift——`Ctrl+Shift+F2`、`Alt+Shift+F3`、
+`Alt+Shift+F4`。`fr_key_scan_mod` 的优先级是 Ctrl > Alt > Shift，扫描码不变
+（仍是 0x5F/0x6A/0x6B），但 KDE 的快捷键是精确修饰键匹配，多出的 Shift 不会
+命中（F 键没有 Shift 层，Shift 不会被 xkb 当“选层”消费掉），所以既不会切桌面，
+`Alt+Shift+F4` 也不会关窗。对全表 23 个入口都适用。
+
+**验证**：新增 `tools/tests/keys_mod_check.c` 与 `make -C host keytest`，钉住
+0x54..0x5D / 0x5E..0x67 / 0x68..0x71 三段，以及 `Ctrl+Shift+F<n> == Ctrl+F<n>`、
+`Alt+Shift+F<n> == Alt+F<n>`；`keys_mod_check: all ok`。
+
+**文档**：`docs/hidden-events.md` §1.1.1（冲突清单 + Shift 办法 + 日志自检），
+README 新增「常见问题：隐藏商店组合键没反应」。`host/keys.c`、`keys.h` 注释写明
+优先顺序是刻意的逃生通道。
+
+**构建**：`host/keys.c` 仅注释改动，Linux `make -C host engine` 17:05 重建通过；
+Windows 侧无行为变化，无需重出 `fd2engine.exe`（下次 `build.ps1` 会顺带验证）。

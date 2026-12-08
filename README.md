@@ -138,6 +138,19 @@ fd2engine.exe --unfocus=none            # 不需要失焦处理（= sound）
 
 详见 [docs/ending-behavior.md](docs/ending-behavior.md)。
 
+## 常见问题：隐藏商店组合键没反应
+
+原版隐藏商店用「Ctrl/Alt/Shift + 功能键」进入（例：第三章武器店 `Ctrl+F2`）。
+Linux 桌面的全局快捷键会抢先吃掉其中一部分：KDE 默认把 `Ctrl+F1..F4` 绑到
+“切换桌面”、`Ctrl+F7/F9/F10` 绑到 Present Windows、`Alt+F1/F2/F3/F4` 绑到
+启动器/KRunner/窗口菜单/关闭窗口。应用收不到这些键，日志里只有 Ctrl 的
+`scan=1D`、没有 F2，所以看起来像“隐藏商店坏了”。
+
+解决：**在原组合上多按一个 Shift**，例如 `Ctrl+Shift+F2`。引擎的扫描码表里
+Ctrl/Alt 优先于 Shift，多按 Shift 发出的仍是原扫描码（0x5F），但桌面不会命中
+自己的快捷键，`Alt+Shift+F4` 也不会关窗。全表 23 个入口都适用，详见
+[docs/hidden-events.md](docs/hidden-events.md) §1.1.1。
+
 ## 文档索引
 
 | 文档 | 内容 |

@@ -168,7 +168,9 @@ const char *fr_key_name(fr_key k);
 uint8_t     fr_key_scan(fr_key k);       /* 0 for FRK_NONE               */
 /* BIOS scan for a key with modifiers held.  Only F1..F10 differ from the
  * unmodified scan: Ctrl+F1..F10 = 0x5E..0x67, Alt+F1..F10 = 0x68..0x71,
- * Shift+F1..F10 = 0x54..0x5D.  Modifier bits: */
+ * Shift+F1..F10 = 0x54..0x5D.  Ctrl and Alt take precedence over Shift, so
+ * "Ctrl+Shift+F2" still reports Ctrl+F2 (0x5F) - the documented way to reach
+ * a hidden shop whose plain combo the desktop owns.  Modifier bits: */
 #define FR_MOD_SHIFT 1u
 #define FR_MOD_CTRL  2u
 #define FR_MOD_ALT   4u
