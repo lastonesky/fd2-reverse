@@ -1100,11 +1100,6 @@ int synth_play(const synth_event *ev, int count, double tick_rate,
     return 1;
 }
 
-void synth_set_bank_path(const char *path)
-{
-    (void)path;
-}
-
 int synth_load_ail_timbres(const char *path)
 {
     g_timbres_auto_tried = 1;

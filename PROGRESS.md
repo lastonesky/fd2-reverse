@@ -4674,3 +4674,30 @@ README 新增「常见问题：隐藏商店组合键没反应」。`host/keys.c`
 
 **构建**：`host/keys.c` 仅注释改动，Linux `make -C host engine` 17:05 重建通过；
 Windows 侧无行为变化，无需重出 `fd2engine.exe`（下次 `build.ps1` 会顺带验证）。
+
+### 7.75 源码整理：清除 DLS 残留（2026-12-08）
+
+用户问 `DLS.C`/`dls.h` 是否还在用。仓库里只有小写 `host/dls.c`/`host/dls.h`，
+两者都不在 `host/Makefile` 的 `HOST_SRCS` 与 `build.ps1` 的 `hostSrcs` 中；LSP 与
+全仓搜索显示 `dls_load`/`dls_find` 只剩定义、`dls_free` 只在 `dls.c` 内部调用、
+`dls.h` 唯一的 include 来自 `dls.c`。git 历史中 `f4c8125` 已用 OPL2 后端替换 DLS
+波表合成，之后又切到 Nuked OPL3，这两个文件只是没被删掉。
+
+本轮删除 `host/dls.c`、`host/dls.h`；同时删掉 DLS 遗留的空壳
+`synth_set_bank_path()`（函数体只有 `(void)path;`）及其声明，以及
+`fd2_kernel.c` 中唯一一次 `synth_set_bank_path(NULL)` 调用与过时注释。
+
+顺带盘点了未参与构建/无调用者的代码，本轮**未删除**，留待逐项确认：
+- `host/render_gdi.c` 两个平台均不编译，是有意保留的对拍参考实现；
+- 无调用者的 host API：`xmidi_set_tick_rate`、`xmidi_set_test`、`xmidi_is_playing`、
+  `audio_dump_open`、`audio_muted`、`synth_is_playing`、`audio_music_src`、
+  `fd2_ail_set_dump_dir`、`ail_timbres_source`、`audio_close`、`audio_isup`、
+  `fd2_video_screenshot`、`fr_key_from_scan`；`src/fd2_relocate.c` 是空函数但仍在检查清单；
+- `src/dos.h`/`src/le.h` 中遗留的 LE/DPMI 声明，`src/platform.h` 中部分 `plat_*` seam
+  无实现也无调用；
+- 过时注释/选项：`render.h` 的 `--render=gdi`/`--screenshot`、`main_sokol.c` 的
+  `--wshot`、`keys.h`/`fd2_kernel.c` 的 `--autokey`（实际是 `--keys`）、
+  `xmidi.c` 的 tick-rate 覆盖说明。以上多为早期诊断/平台缝，删前需确认没有预留用途。
+
+**验证**：`make -C host check` 全 0 error；Linux `make -C host engine` 重新链接通过。
+被删文件本就不在 `build.ps1` 清单里，Windows 构建脚本无需改动，下次 `build.ps1` 顺带验证。

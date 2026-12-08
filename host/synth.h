@@ -40,9 +40,6 @@ int  synth_is_playing(void);
 void synth_set_channels(int n);
 int  synth_channels(void);
 
-/* Override the General MIDI sound bank path (default: the Windows gm.dls). */
-void synth_set_bank_path(const char *path);
-
 /* Load an AIL Global Timbre Library (SAMPLE.OPL / SAMPLE.AD).  Returns the
  * instrument count, 0 on failure.  synth_play() also tries SAMPLE.OPL and
  * SAMPLE.AD automatically from the process CWD if this was never called. */

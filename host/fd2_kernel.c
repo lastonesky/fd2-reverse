@@ -704,7 +704,6 @@ int fd2_engine_init(int argc, char **argv)
     bda16_set(KB_TAIL, KB_BUF);
     fd2_video_default_palette();
     fd2_video_init();
-    synth_set_bank_path(NULL);           /* default timbre until a DLS is set */
     {
         /* FD2 ships its AIL timbre bank as SAMPLE.OPL (identical to
          * SAMPLE.AD).  This is the single biggest source of "thin" BGM: the
