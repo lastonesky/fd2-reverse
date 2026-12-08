@@ -4602,7 +4602,40 @@ sha256 一致。（Windows 产物未动，仍随 `build.ps1` 的 `/O2` 构建。
 4. `platform_posix.c` 的 `/proc/self/maps`、`/proc/self/exe` 仍是 Linux 专有，
    本分支没有调用者，主循环不受影响；若以后用到需补 mach 回退。
 
-### 7.72 诊断：隐藏商店组合键被桌面全局快捷键截获（2026-12-07）
+### 7.72 Apple Silicon（arm64 macOS）实机构建与启动验证（2026-12-01）
+
+在用户提供的 Mac mini M4 环境（macOS 27.2 / Apple clang 17 / Xcode）上用
+`FD2_EXE=/Users/lastonesky/Games/FD2/FD2.EXE make` 完成构建，产物
+`host/build/fd2engine`（Mach-O 64-bit arm64，935256 B）。上一节预留的验证项落地：
+
+- `host/platform_posix.c`：macOS 的 `pthread.h` 不提供 `PTHREAD_STACK_MIN`，补
+  `<limits.h>`；没有 `_SC_AVPHYS_PAGES`，`plat_mem_status()` 在 Darwin 改走
+  `sysctlbyname("hw.memsize")`；`plat_exec_child()` 改为经 `plat_module_path()`
+  取可执行文件位置（即 `_NSGetExecutablePath`），不再读 `/proc/self/exe`。
+- `host/render_sokol.c`：MSL 不允许着色器函数命名为 `main`，顶点/片段入口改为
+  `vs_main`/`fs_main`，`make_program()` 按传入语言设置 `sg_shader_function.entry`；
+  GLSL/HLSL 入口仍为 `main`。
+- 隔离数据目录冒烟（复制用户数据，不动 `FD2.SAV`）：
+  `--autoquit-ms=2500` 正常退出，日志出现 `sokol: backend=METAL ...`、
+  `shaders compiled + render pipeline created`、`first game-produced frame published`；
+  启动前后用户 `FD2.SAV` md5 一致。
+- 剩余未验：四种 `--upscale` 逐一画面对比、CoreAudio 输出、失焦策略；
+  `/proc/self/maps` 相关辅助函数仍无调用者，不影响主循环。
+
+### 7.73 macOS 窗口被遮挡时崩溃（2026-12-01）
+
+用户实机跑到标题画面时崩溃：主线程 `render_present -> slog_func -> abort()`。
+根因是 Metal 后端在窗口被遮挡（`windowDidChangeOcclusionState` / 最小化）时
+`sapp_acquire_swapchain()` 返回 `invalid`，旧代码先 `sg_update_image()` 再 early-return，
+**漏掉 `sg_commit()`**，导致 `sg.frame_index` 不前进；恢复可见后的下一帧再次 update
+命中 sokol 校验 `VALIDATE_UPDIMG_ONCE` → panic。修复：`render_present()` 先取 swapchain，
+invalid 时不上传像素但照常 `sg_commit()` 收尾该帧。
+
+`host/render_sokol.c` 改后 `FD2_EXE=... make engine` 重建通过；隔离数据目录
+`--autoquit-ms=8000` 冒烟正常退出，未触碰用户 `FD2.SAV`。根因与约束记入
+`docs/macos-metal-swapchain.md`。
+
+### 7.74 诊断：隐藏商店组合键被桌面全局快捷键截获（2026-12-07）
 
 **现象**：第二章罗德镇酒店前 `Shift+F1` 能进隐藏商店；第三章武器店前 `Ctrl+F2`
 没反应（`docs/hidden-events.md` 表里的入口本身没问题：state 2 条目 =

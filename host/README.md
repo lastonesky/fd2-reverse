@@ -72,7 +72,12 @@ make clean
 Linux 用 OpenGL core + X11/ALSA + `sokol_impl.c` + GLSL。`platform_posix.c` 对非 Linux
 有可移植回退。Windows 用仓库根的 `build.ps1`（MSVC）。`make dist` 在 macOS 下用
 `-Wl,-dead_strip -Wl,-x`（ELF 仍用 `--gc-sections -Wl,-s`）。
-macOS 路径已按 sokol 文档与 MSL 规范准备，**尚未在真实 ARM Mac 上实机验证**。
+macOS 路径已在 Apple Silicon（arm64，Apple clang 17）实机验证：`make` 可产出
+`host/build/fd2engine`，Metal 后端着色器编译通过，窗口首帧可呈现。过程中补了三处
+平台差异：`platform_posix.c` 引入 `<limits.h>` 取得 `PTHREAD_STACK_MIN`、macOS 用
+`sysctlbyname("hw.memsize")` 代替 `_SC_AVPHYS_PAGES`、`plat_exec_child()` 改用
+`_NSGetExecutablePath`；MSL 着色器入口由保留名 `main` 改为 `vs_main`/`fs_main`
+（GLSL/HLSL 仍为 `main`）。
 音乐核心固定为 Nuked OPL3（SB Pro 2 / SB16 的 YMF262），源码随仓库携带；不再有
 OPL2 或 libADLMIDI 后端。
 

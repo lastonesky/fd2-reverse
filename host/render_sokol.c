@@ -170,7 +170,7 @@ static const char *MSL_VS =
     "    float4 pos [[position]];\n"
     "    float2 uv;\n"
     "};\n"
-    "vertex vs_out main(vs_in i [[stage_in]]) {\n"
+    "vertex vs_out vs_main(vs_in i [[stage_in]]) {\n"
     "    vs_out o;\n"
     "    o.pos = float4(i.pos, 0.0, 1.0);\n"
     "    o.uv  = i.uv;\n"
@@ -184,7 +184,7 @@ static const char *MSL_FS =
     "    float4 pos [[position]];\n"
     "    float2 uv;\n"
     "};\n"
-    "fragment float4 main(fs_in i [[stage_in]],\n"
+    "fragment float4 fs_main(fs_in i [[stage_in]],\n"
     "                     texture2d<float> tex [[texture(0)]],\n"
     "                     sampler smp [[sampler(0)]]) {\n"
     "    float4 c = tex.sample(smp, i.uv);\n"
@@ -403,7 +403,7 @@ static void build_fragment_shader(char *dst, size_t cap, int lang,
         "        }\n"
         "    return acc;\n"
         "}\n"
-        "fragment float4 main(fs_in i [[stage_in]],\n"
+        "fragment float4 fs_main(fs_in i [[stage_in]],\n"
         "                     texture2d<float> tex [[texture(0)]],\n"
         "                     sampler smp [[sampler(0)]]) {\n"
         "    float2 p = i.uv * float2(TEXW, TEXH);\n"
@@ -464,7 +464,7 @@ static const char *backend_name(sg_backend b)
  * shader and the pipeline are in SG_RESOURCESTATE_VALID, so a runtime shader
  * compile failure (a bad HLSL/GLSL/MSL backend, a driver that drops the shader)
  * cannot silently present a black window. */
-static int make_program(const char *vs, const char *fs)
+static int make_program(const char *vs, const char *fs, int lang)
 {
     sg_shader_desc sd;
     sg_pipeline_desc pd;
@@ -472,9 +472,9 @@ static int make_program(const char *vs, const char *fs)
 
     memset(&sd, 0, sizeof sd);
     sd.vertex_func.source = vs;
-    sd.vertex_func.entry  = "main";
+    sd.vertex_func.entry  = (lang == SHADER_MSL) ? "vs_main" : "main";
     sd.fragment_func.source = fs;
-    sd.fragment_func.entry  = "main";
+    sd.fragment_func.entry  = (lang == SHADER_MSL) ? "fs_main" : "main";
     sd.attrs[0].base_type      = SG_SHADERATTRBASETYPE_FLOAT;
     sd.attrs[0].glsl_name       = "pos";
     sd.attrs[0].hlsl_sem_name   = "POSITION";
@@ -605,13 +605,13 @@ int render_init(const render_desc *desc)
                   (lang == SHADER_MSL)  ? MSL_FS  : GLSL_FS;
 
     build_fragment_shader(fs_buf, sizeof fs_buf, lang, g_up_mode, g_w, g_h);
-    if (!make_program(vs, fs_buf)) {
+    if (!make_program(vs, fs_buf, lang)) {
         printf("sokol: '%s' upscale shader failed to build, falling back to "
                "nearest\n", mode_name(g_up_mode));
         g_up_mode = UP_NEAREST;
         build_fragment_shader(fs_buf, sizeof fs_buf, lang, UP_NEAREST, g_w, g_h);
-        if (!make_program(vs, fs_buf) &&
-            !make_program(vs, fallback_fs)) {
+        if (!make_program(vs, fs_buf, lang) &&
+            !make_program(vs, fallback_fs, lang)) {
             printf("sokol: shader creation failed\n");
             return -1;
         }
@@ -660,11 +660,6 @@ void render_present(const uint32_t *bgra, int w, int h)
     if (!g_ok || !bgra)
         return;
 
-    memset(&data, 0, sizeof data);
-    data.mip_levels[0].ptr  = bgra;
-    data.mip_levels[0].size = (size_t)w * (size_t)h * 4;
-    sg_update_image(g_img, &data);
-
     memset(&pass, 0, sizeof pass);
     pass.action.colors[0].load_action  = SG_LOADACTION_CLEAR;
     pass.action.colors[0].clear_value.r = 0.0f;
@@ -672,8 +667,22 @@ void render_present(const uint32_t *bgra, int w, int h)
     pass.action.colors[0].clear_value.b = 0.0f;
     pass.action.colors[0].clear_value.a = 1.0f;
     pass.swapchain = sglue_swapchain();
-    if (pass.swapchain.invalid)
+    if (pass.swapchain.invalid) {
+        /* macOS/Metal reports an invalid swapchain while the window is
+         * obscured (sokol_app switches to its low-fps obscured timer).  The
+         * frame callback still owns this sokol frame, so commit it even when
+         * nothing is drawn: skipping sg_commit() leaves sg.frame_index
+         * unchanged, and the next sg_update_image() trips VALIDATE_UPDIMG_ONCE
+         * ("only one update allowed per image and frame") -> slog_func panic
+         * -> SIGABRT.  Don't upload pixels either, they would be discarded. */
+        sg_commit();
         return;
+    }
+
+    memset(&data, 0, sizeof data);
+    data.mip_levels[0].ptr  = bgra;
+    data.mip_levels[0].size = (size_t)w * (size_t)h * 4;
+    sg_update_image(g_img, &data);
 
     {
         static int logged;

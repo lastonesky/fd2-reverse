@@ -65,3 +65,23 @@ __pycache__/
 # 隔离测试目录（见 AGENTS.md §0.2），里面常有 FD2.SAV 副本和大体积游戏数据。
 /testdata/
 .Trash-0/
+
+# --- macOS 本地环境产物 ---------------------------------------------------
+# Finder 视图/目录元数据，任何层级都不入库（*.app / dmg 等发布物另行管理）。
+.DS_Store
+# 拷贝文件到 FAT/网络盘时产生的 AppleDouble 资源 fork
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.fseventsd
+.Trashes
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+__MACOSX/
+
+# Apple clang / ld 生成的调试符号包（host/build/ 已整体忽略；这里覆盖别处生成的）。
+*.dSYM/
